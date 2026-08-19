@@ -161,3 +161,10 @@ dmypy.json
 *.exe
 *.out
 *.app
+
+# pypre native build artifacts (build_native.sh / setup.py build_ext)
+# (*.o, *.a, *.so and build/ are already covered above; kept explicit here
+# so vendored external/ trees never leak build products into commits)
+external/miracl/miracl.a
+external/proxylib/proxylib.a
+pypre.cpython-*.so
