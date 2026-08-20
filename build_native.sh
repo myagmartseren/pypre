@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # build_native.sh: build the native dependencies (MIRACL and proxylib) as
-# static archives with -fPIC, then build the pypre Python extension in-place.
+# static archives with -fPIC, then build the proxy_recrypt._native Python
+# extension in-place (into the proxy_recrypt/ package directory).
 #
 # Why not just run the stock build scripts?
 #   * miracl's `linux64` script compiles WITHOUT -fPIC.  Those objects cannot
@@ -69,9 +70,12 @@ $AR rcs proxylib.a \
     proxylib_utilities.o proxylib_pre1.o proxylib_pre2.o proxylib_benchmark.o \
     "$MIRACL_DIR/zzn.o" "$MIRACL_DIR/zzn2.o" "$MIRACL_DIR/big.o" "$MIRACL_DIR/ecn.o"
 
-echo "== [3/3] Building the pypre extension (in-place) =="
+echo "== [3/3] Building the proxy_recrypt._native extension (in-place) =="
 cd "$ROOT"
+# Drops _native*.so into the proxy_recrypt/ package directory.
 $PYTHON setup.py build_ext --inplace
 
 echo "== Import check =="
-$PYTHON -c "import pypre; print('pypre imported OK:', pypre.__file__)"
+# Import the extension directly (the full proxy_recrypt package additionally
+# needs the `cryptography` dependency, installed by `pip install .`).
+$PYTHON -c "import sys; sys.path.insert(0, 'proxy_recrypt'); import _native; print('extension built OK:', _native.__file__)"

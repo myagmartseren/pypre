@@ -1,145 +1,125 @@
-# pypre
+# proxy-recrypt
 
-Python bindings for the [JHU-MIT Proxy Re-encryption Library (proxylib)](http://spar.isi.jhu.edu/~mgreen/prl/),
-exposing the AFGH **"PRE1"** unidirectional proxy re-encryption scheme
-(Ateniese, Fu, Green, Hohenberger — NDSS'05) built on the MIRACL big-number
-library.
+Unidirectional proxy re-encryption for Python. `proxy-recrypt` wraps the
+[JHU-MIT Proxy Re-encryption Library (proxylib)](http://spar.isi.jhu.edu/~mgreen/prl/)
+— the reference implementation of the AFGH "PRE1" scheme (Ateniese, Fu,
+Green, Hohenberger — NDSS'05) over the MIRACL pairing library — and adds a
+Pythonic high-level API plus a hybrid (KEM/DEM) layer so you can encrypt data
+of any size: Alice encrypts once, hands a *re-encryption key* to a
+semi-trusted proxy, and the proxy transforms her ciphertexts so Bob can
+decrypt them — without the proxy ever seeing plaintexts or secret keys.
 
-Proxy re-encryption lets Alice publish a *re-encryption (delegation) key*
-that allows a semi-trusted proxy to transform ciphertexts encrypted under
-Alice's public key into ciphertexts decryptable by Bob — without the proxy
-learning the plaintext and without sharing Alice's secret key.
+## Install
 
-## Repository layout
-
-```
-src/pypre.cpp        CPython extension module
-setup.py             builds the extension (expects the static archives below)
-build_native.sh      builds external/miracl/miracl.a, external/proxylib/proxylib.a
-                     (both with -fPIC) and then the extension in-place
-external/miracl/     vendored MIRACL sources
-external/proxylib/   vendored JHU-MIT Proxy Re-encryption Library sources
-tests/test_pypre.py  test suite (plain python or pytest)
-example/example.py   end-to-end demo
-```
-
-## Building
-
-Requirements: Linux x86-64, `g++`, `ar`, Python 3 with `setuptools` and the
-CPython development headers.
+Linux x86-64 only. Requirements: `g++`, `ar`, Python ≥ 3.9 with `setuptools`
+and the CPython development headers.
 
 ```sh
-./build_native.sh
+./build_native.sh      # builds miracl.a + proxylib.a (with -fPIC) and the extension
+python -m pip install .
 ```
 
-This produces `pypre.cpython-*.so` in the repository root. It:
-
-1. compiles the MIRACL sources from the `linux64` compile list into
-   `external/miracl/miracl.a` — with `-fPIC` (the stock `linux64` script omits
-   it, which breaks linking into a Python shared object). Because the vendored
-   `mirdef.h` defines `MR_CPP`, the MIRACL C sources are compiled as C++ to
-   keep symbol linkage consistent;
-2. compiles proxylib into `external/proxylib/proxylib.a` (also `-fPIC`);
-3. runs `python3 setup.py build_ext --inplace`.
-
-`CXX`, `AR` and `PYTHON` can be overridden via the environment, e.g.
-`PYTHON=python3.12 ./build_native.sh`.
-
-If `Python.h` is not in your compiler's default include path, either export
-`CPATH` (e.g. `export CPATH=$HOME/.local/include/python3.12`) before building,
-or place the headers in `~/.local/include/pythonX.Y/` — `setup.py` picks that
-directory up automatically when the default location has no headers.
-
-Run the tests and the demo:
+`build_native.sh` also leaves an in-place build in `proxy_recrypt/`, so the
+tests and example run from the source tree without installing:
 
 ```sh
-python3 tests/test_pypre.py     # or: pytest tests/test_pypre.py
+python3 tests/test_proxy_recrypt.py    # or: pytest tests/test_proxy_recrypt.py
 python3 example/example.py
 ```
+
+If `Python.h` is not in your compiler's default include path, either export
+`CPATH` (e.g. `export CPATH=$HOME/.local/include/python3.12`) before
+building, or place the headers in `~/.local/include/pythonX.Y/` — `setup.py`
+picks that directory up automatically. The high-level hybrid API depends on
+[`cryptography`](https://pypi.org/project/cryptography/) (installed
+automatically by `pip install .`).
 
 ## Quick start
 
 ```python
-import pypre
+import proxy_recrypt as prc
 
-# One-time system setup: parameters shared by all users.
-params = pypre.CurveParams()
-pypre.PRE1_generate_params(params)
+# One-time setup: parameters shared by all users.
+params = prc.generate_params()
 
-# Keypairs.
-alice_pk, alice_sk = pypre.PK_PRE1(), pypre.SK_PRE1()
-pypre.PRE1_keygen(params, alice_pk, alice_sk)
-bob_pk, bob_sk = pypre.PK_PRE1(), pypre.SK_PRE1()
-pypre.PRE1_keygen(params, bob_pk, bob_sk)
+alice_pk, alice_sk = prc.generate_keypair(params)
+bob_pk, bob_sk = prc.generate_keypair(params)
 
-# Alice encrypts a message under her own key (re-encryptable form).
-ct = pypre.PRE1_level2_encrypt(params, b"hello proxy world", alice_pk)
+# Alice encrypts data of any size for herself:
+#   capsule = tiny re-encryptable encryption of a fresh 32-byte data key
+#   payload = AES-256-GCM encryption of the data under that key
+data = b"any amount of data" * 10_000
+capsule, payload = prc.encrypt_data(params, alice_pk, data)
 
-# Alice delegates to Bob; the proxy re-encrypts; Bob decrypts.
-rk = pypre.PRE1_delegate(params, bob_pk, alice_sk)      # bytes
-ct_bob = pypre.PRE1_reencrypt(params, ct, rk)
-assert pypre.PRE1_decrypt(params, ct_bob, bob_sk) == b"hello proxy world"
+# Alice delegates to Bob: the proxy gets this key (works Alice->Bob only).
+rekey = prc.generate_reencryption_key(params, bob_pk, alice_sk)
+
+# The proxy transforms ONLY the capsule; the payload is untouched.
+capsule_bob = prc.reencrypt_capsule(params, capsule, rekey)
+
+# Bob decrypts with his own secret key.
+assert prc.decrypt_data(params, bob_sk, capsule_bob, payload) == data
 ```
 
-## API reference
+Short messages (≤ 63 bytes) can skip the hybrid layer:
+`encrypt_message(params, pk, msg, level=2)` / `reencrypt(params, ct, rekey)` /
+`decrypt_message(params, sk, ct)`.
 
-### Types
+Everything serializes to bytes: `params.to_bytes()`, `pk.to_bytes()`,
+`sk.to_bytes()`, `ct.to_bytes()` with matching `*_from_bytes()` functions;
+re-encryption keys, capsules and payloads already are bytes. In a fresh
+process, always load `CurveParams` first.
 
-| Type | Description |
-| --- | --- |
-| `CurveParams` | Public curve parameters, shared by all users. |
-| `PK_PRE1` | PRE1 public key. |
-| `SK_PRE1` | PRE1 secret key. |
-| `Ciphertext_PRE1` | PRE1 ciphertext. Read-only attribute `type` (see constants below). |
+## API
 
-All four types have a `to_bytes() -> bytes` method (binary serialization) and
-a matching module-level `*_from_bytes(data: bytes)` constructor. Delegation
-keys are plain `bytes` at the API boundary.
-
-### Functions
+### High-level
 
 | Function | Description |
 | --- | --- |
-| `PRE1_generate_params(params) -> True` | Generate curve parameters into `params` (in place). |
-| `PRE1_keygen(params, pk, sk) -> True` | Generate a keypair into `pk`/`sk` (in place). |
-| `PRE1_level1_encrypt(params, message: bytes, pk) -> Ciphertext_PRE1` | First-level encryption — **not** re-encryptable. |
-| `PRE1_level2_encrypt(params, message: bytes, pk) -> Ciphertext_PRE1` | Second-level encryption — re-encryptable. |
-| `PRE1_delegate(params, delegatee_pk, delegator_sk) -> bytes` | Produce the unidirectional re-encryption key delegator→delegatee. |
-| `PRE1_reencrypt(params, ciphertext, delegation_key: bytes) -> Ciphertext_PRE1` | Transform a second-level ciphertext for the delegatee. |
-| `PRE1_decrypt(params, ciphertext, sk) -> bytes` | Decrypt any ciphertext type with the appropriate secret key. |
-| `CurveParams_from_bytes(data) -> CurveParams` | Deserialize parameters. |
-| `PK_PRE1_from_bytes(data) -> PK_PRE1` | Deserialize a public key.¹ |
-| `SK_PRE1_from_bytes(data) -> SK_PRE1` | Deserialize a secret key. |
-| `Ciphertext_PRE1_from_bytes(data) -> Ciphertext_PRE1` | Deserialize a ciphertext.¹ |
+| `generate_params() -> CurveParams` | Generate the shared curve parameters. |
+| `generate_keypair(params) -> (PK_PRE1, SK_PRE1)` | Generate a keypair. |
+| `encrypt_data(params, pk, data, aad=None) -> (capsule, payload)` | Hybrid encryption of arbitrary-size data (level-2 KEM capsule + AES-256-GCM payload). |
+| `decrypt_data(params, sk, capsule, payload, aad=None) -> bytes` | Decrypt as owner *or* delegatee (handles re-encrypted capsules). |
+| `reencrypt_capsule(params, capsule, rekey) -> bytes` | Proxy-side capsule transform, bytes in / bytes out. |
+| `encrypt_message(params, pk, message, level=2) -> Ciphertext_PRE1` | Direct PRE1 encryption of ≤ 63 bytes (level 1 = not re-encryptable, 2 = re-encryptable). |
+| `decrypt_message(params, sk, ciphertext) -> bytes` | Direct PRE1 decryption. |
+| `generate_reencryption_key(params, delegatee_pk, delegator_sk) -> bytes` | Unidirectional re-encryption key delegator→delegatee. |
+| `reencrypt(params, ciphertext, rekey) -> Ciphertext_PRE1` | Proxy-side transform of a second-level ciphertext. |
 
-¹ Curve parameters must have been generated or deserialized first in the
-current process (a `RuntimeError` is raised otherwise).
+### Low-level (mapping to proxylib)
 
-### Constants
+| proxy_recrypt | proxylib (C++) |
+| --- | --- |
+| `PRE1_generate_params(params)` | `PRE1_generate_params(CurveParams&)` |
+| `PRE1_keygen(params, pk, sk)` | `PRE1_keygen(...)` |
+| `PRE1_level1_encrypt(params, msg, pk)` | `encodePlaintextAsBig` + `PRE1_level1_encrypt(...)` |
+| `PRE1_level2_encrypt(params, msg, pk)` | `encodePlaintextAsBig` + `PRE1_level2_encrypt(...)` |
+| `PRE1_delegate(params, delegatee_pk, delegator_sk)` | `PRE1_delegate(...)` + `SerializeDelegationKey_PRE1` |
+| `PRE1_reencrypt(params, ct, rekey)` | `DeserializeDelegationKey_PRE1` + `PRE1_reencrypt(...)` |
+| `PRE1_decrypt(params, ct, sk)` | `PRE1_decrypt(...)` + plaintext decode |
+| `X.to_bytes()` / `X_from_bytes(b)` | `serialize()` / `deserialize()` with `SERIALIZE_BINARY` |
+| `Ciphertext_PRE1.type` | `CIPHERTEXT_TYPE` (`CIPH_FIRST_LEVEL`/`CIPH_SECOND_LEVEL`/`CIPH_REENCRYPTED`) |
 
-`CIPH_FIRST_LEVEL = 0`, `CIPH_SECOND_LEVEL = 1`, `CIPH_REENCRYPTED = 2`
-— the possible values of `Ciphertext_PRE1.type`.
+Errors: bad arguments and malformed serialized data raise `ValueError`;
+proxylib failures raise `RuntimeError`; GCM authentication failures (tamper,
+wrong key, `aad` mismatch) raise `cryptography.exceptions.InvalidTag`; an RNG
+seeding failure at import raises `ImportError`.
 
-### Errors
+## Caveats
 
-Invalid arguments and malformed serialized data raise `ValueError`
-(including messages longer than 63 bytes); failures inside proxylib raise
-`RuntimeError`; a failure to seed the RNG at import time raises
-`ImportError`.
-
-## Notes and limitations
-
-* **Plaintext size**: plaintexts are embedded in the field F_p (|p| = 512
-  bits), so a single ciphertext holds at most **63 bytes**. For larger data,
-  use hybrid encryption: encrypt a random symmetric key with pypre and the
-  payload with an AEAD cipher.
-* **Leading zero bytes**: plaintexts are encoded as big integers, so leading
-  `b"\x00"` bytes are not preserved by decrypt (`b"\x00abc"` decrypts to
-  `b"abc"`). Length-prefix or pad your messages if that matters.
-* **Single parameter set per process**: MIRACL keeps the active curve in
-  global state; use one `CurveParams` instance at a time per process.
-* **Not thread-safe**: proxylib/MIRACL use global state (`SAFESTATIC`),
-  so keep all pypre calls on one thread.
-* proxylib is a research library published in 2007 under a non-commercial
-  research license (see the headers in `external/proxylib/`); this project
-  inherits those constraints.
+* **Legacy parameters.** proxylib (2007) uses a 512-bit prime-field pairing
+  curve with a 160-bit group order — far below current security
+  recommendations for pairing-based crypto. Treat this package as a research
+  and prototyping tool, not production-grade cryptography.
+* **Not wire-compatible with the JavaScript `proxy-recrypt` package.** The
+  hybrid capsule/payload *structure* mirrors it, but the curve, ciphertext
+  serialization and KDF differ, so blobs cannot be exchanged between the two.
+* **Direct-message encoding.** `encrypt_message` plaintexts are encoded as
+  big integers, so leading `b"\x00"` bytes are not preserved by
+  `decrypt_message` (the hybrid API is not affected).
+* **Single parameter set per process; not thread-safe.** MIRACL/proxylib
+  keep the active curve and scratch state in globals — use one `CurveParams`
+  at a time and keep all calls on one thread.
+* **License.** proxylib is published for research and non-commercial use
+  (see the headers in `external/proxylib/`); this package inherits those
+  constraints.

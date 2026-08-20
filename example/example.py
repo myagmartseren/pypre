@@ -1,9 +1,11 @@
-"""pypre demo: unidirectional proxy re-encryption (AFGH "PRE1" scheme).
+"""proxy-recrypt demo: sharing an encrypted file via a semi-trusted proxy.
 
-Scenario: Alice wants a semi-trusted proxy to be able to transform
-ciphertexts encrypted under *her* public key into ciphertexts that *Bob*
-can decrypt -- without the proxy ever learning the plaintext, and without
-giving the proxy (or Bob) Alice's secret key.
+Scenario: Alice keeps an encrypted document in cloud storage.  Later she
+decides to share it with Bob.  Instead of downloading, decrypting and
+re-encrypting it herself, she hands the storage provider (the *proxy*) a
+re-encryption key.  The proxy transforms the tiny key *capsule* so that Bob
+can decrypt -- it never sees the document, the encryption key, or anybody's
+secret key, and the (potentially huge) payload is never touched.
 
 Run from the repository root after building (see README.md):
 
@@ -13,93 +15,76 @@ Run from the repository root after building (see README.md):
 import os
 import sys
 
-# Allow running from a source checkout where pypre.*.so sits in the repo root.
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
-import pypre  # noqa: E402
+try:
+    import proxy_recrypt as prc
+except ImportError:  # not installed: use the in-place build from the repo
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+    import proxy_recrypt as prc
 
 
 def main():
     # ------------------------------------------------------------------
-    # 1. System setup: generate the public curve parameters.
-    #    These are shared by every user of the deployment; generate them
-    #    once and distribute them (e.g. via params.to_bytes()).
+    # 1. One-time system setup: public curve parameters, shared by every
+    #    user.  Distribute them as bytes (params.to_bytes()) and load them
+    #    elsewhere with prc.CurveParams_from_bytes().
     # ------------------------------------------------------------------
     print("Generating curve parameters (this takes a few seconds) ...")
-    params = pypre.CurveParams()
-    pypre.PRE1_generate_params(params)
+    params = prc.generate_params()
 
     # ------------------------------------------------------------------
-    # 2. Key generation: one keypair for Alice, one for Bob.
+    # 2. Everyone generates their own keypair.
     # ------------------------------------------------------------------
-    alice_pk, alice_sk = pypre.PK_PRE1(), pypre.SK_PRE1()
-    pypre.PRE1_keygen(params, alice_pk, alice_sk)
-
-    bob_pk, bob_sk = pypre.PK_PRE1(), pypre.SK_PRE1()
-    pypre.PRE1_keygen(params, bob_pk, bob_sk)
+    alice_pk, alice_sk = prc.generate_keypair(params)
+    bob_pk, bob_sk = prc.generate_keypair(params)
     print("Generated keypairs for Alice and Bob")
 
-    message = b"hello proxy world"  # max 63 bytes per ciphertext
+    # ------------------------------------------------------------------
+    # 3. Alice encrypts a document of arbitrary size for HERSELF.
+    #    encrypt_data() returns two byte strings:
+    #      - capsule: a small re-encryptable encryption of a fresh data key
+    #      - payload: the document, AES-256-GCM encrypted under that key
+    #    Both go to cloud storage.
+    # ------------------------------------------------------------------
+    document = b"quarterly report: " + os.urandom(200_000)
+    capsule, payload = prc.encrypt_data(params, alice_pk, document)
+    print("Encrypted %d bytes -> capsule %d bytes + payload %d bytes"
+          % (len(document), len(capsule), len(payload)))
+
+    # Alice can read her own document back at any time.
+    assert prc.decrypt_data(params, alice_sk, capsule, payload) == document
+    print("Alice decrypts her own document: OK")
 
     # ------------------------------------------------------------------
-    # 3. First-level encryption: NOT re-encryptable.  Use this for data
-    #    that must only ever be readable by the recipient.
+    # 4. Alice decides to share with Bob.  She creates a re-encryption
+    #    key from Bob's PUBLIC key and her own SECRET key, and gives it
+    #    to the proxy.  It only works in the direction Alice -> Bob.
     # ------------------------------------------------------------------
-    ct1 = pypre.PRE1_level1_encrypt(params, message, alice_pk)
-    assert ct1.type == pypre.CIPH_FIRST_LEVEL
-    assert pypre.PRE1_decrypt(params, ct1, alice_sk) == message
-    print("Level-1 encrypt/decrypt (Alice -> Alice): OK")
+    rekey = prc.generate_reencryption_key(params, bob_pk, alice_sk)
+    print("Re-encryption key Alice->Bob: %d bytes (held by the proxy)" % len(rekey))
 
     # ------------------------------------------------------------------
-    # 4. Second-level encryption: re-encryptable.  Alice can later allow
-    #    a proxy to transform this for a delegatee of her choice.
+    # 5. The PROXY transforms the capsule for Bob.  The payload is not
+    #    touched, and the proxy learns nothing about the document.
     # ------------------------------------------------------------------
-    ct2 = pypre.PRE1_level2_encrypt(params, message, alice_pk)
-    assert ct2.type == pypre.CIPH_SECOND_LEVEL
-    # Alice can of course still decrypt it herself:
-    assert pypre.PRE1_decrypt(params, ct2, alice_sk) == message
-    print("Level-2 encrypt/decrypt (Alice -> Alice): OK")
+    capsule_for_bob = prc.reencrypt_capsule(params, capsule, rekey)
+    print("Proxy re-encrypted the capsule for Bob")
 
     # ------------------------------------------------------------------
-    # 5. Delegation: Alice (delegator) produces a re-encryption key for
-    #    Bob (delegatee) from Bob's PUBLIC key and her own SECRET key.
-    #    The delegation key is plain bytes -- hand it to the proxy.
-    #    NOTE: it transforms Alice->Bob only (unidirectional).
+    # 6. Bob downloads the transformed capsule + the original payload and
+    #    decrypts with his OWN secret key.
     # ------------------------------------------------------------------
-    delegation_key = pypre.PRE1_delegate(params, bob_pk, alice_sk)
-    print("Delegation key Alice->Bob: %d bytes" % len(delegation_key))
+    shared = prc.decrypt_data(params, bob_sk, capsule_for_bob, payload)
+    assert shared == document
+    print("Bob decrypts the shared document: OK (%d bytes)" % len(shared))
 
     # ------------------------------------------------------------------
-    # 6. Re-encryption: the proxy transforms Alice's second-level
-    #    ciphertext into one for Bob.  The proxy learns nothing about
-    #    the plaintext and never sees a secret key.
+    # 7. Short messages (up to 63 bytes) can also be encrypted directly,
+    #    without the hybrid layer.
     # ------------------------------------------------------------------
-    ct_bob = pypre.PRE1_reencrypt(params, ct2, delegation_key)
-    assert ct_bob.type == pypre.CIPH_REENCRYPTED
-
-    # ------------------------------------------------------------------
-    # 7. Bob decrypts the re-encrypted ciphertext with his own key.
-    # ------------------------------------------------------------------
-    recovered = pypre.PRE1_decrypt(params, ct_bob, bob_sk)
-    assert recovered == message
-    print("Re-encrypted decrypt (proxy -> Bob):", recovered)
-
-    # ------------------------------------------------------------------
-    # 8. Serialization: every object converts to/from bytes, so params,
-    #    keys and ciphertexts can be stored or sent over the network.
-    #    Always load CurveParams first in a fresh process.
-    # ------------------------------------------------------------------
-    params_blob = params.to_bytes()
-    pk_blob = alice_pk.to_bytes()
-    sk_blob = alice_sk.to_bytes()
-    ct_blob = ct1.to_bytes()
-
-    params2 = pypre.CurveParams_from_bytes(params_blob)
-    alice_pk2 = pypre.PK_PRE1_from_bytes(pk_blob)
-    alice_sk2 = pypre.SK_PRE1_from_bytes(sk_blob)
-    ct1_again = pypre.Ciphertext_PRE1_from_bytes(ct_blob)
-    assert pypre.PRE1_decrypt(params2, ct1_again, alice_sk2) == message
-    print("Serialization roundtrip (params/pk/sk/ciphertext): OK")
+    note = prc.encrypt_message(params, alice_pk, b"meet at noon")  # level=2
+    note_for_bob = prc.reencrypt(params, note, rekey)
+    assert prc.decrypt_message(params, bob_sk, note_for_bob) == b"meet at noon"
+    print("Direct short-message share (encrypt_message/reencrypt): OK")
 
     print("\nAll steps completed successfully.")
 

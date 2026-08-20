@@ -1,6 +1,7 @@
-// pypre: CPython bindings for the JHU-MIT Proxy Re-encryption Library
-// (proxylib), exposing the AFGH "PRE1" scheme (Ateniese-Fu-Green-Hohenberger)
-// over the MIRACL big number library.
+// proxy_recrypt._native: CPython bindings for the JHU-MIT Proxy Re-encryption
+// Library (proxylib), exposing the AFGH "PRE1" scheme
+// (Ateniese-Fu-Green-Hohenberger) over the MIRACL big number library.
+// This is the private extension module behind the `proxy_recrypt` package.
 //
 // Exposed types:   CurveParams, PK_PRE1, SK_PRE1, Ciphertext_PRE1
 // Module functions: PRE1_generate_params, PRE1_keygen, PRE1_level1_encrypt,
@@ -119,7 +120,7 @@ static PyGetSetDef PyCurveParams_getsetters[] = {
 
 // Define the PyTypeObject for PyCurveParams
 static PyTypeObject PyCurveParamsType = {
-    PyVarObject_HEAD_INIT(NULL, 0) "pypre.CurveParams",    /* tp_name */
+    PyVarObject_HEAD_INIT(NULL, 0) "proxy_recrypt._native.CurveParams", /* tp_name */
     sizeof(PyCurveParams),                                 /* tp_basicsize */
     0,                                                     /* tp_itemsize */
     (destructor)PyCurveParams_dealloc,                     /* tp_dealloc */
@@ -243,7 +244,7 @@ static PyGetSetDef PyProxyPK_PRE1_getsetters[] = {
 };
 
 static PyTypeObject PyProxyPK_PRE1Type = {
-    PyVarObject_HEAD_INIT(NULL, 0) "pypre.PK_PRE1",        /* tp_name */
+    PyVarObject_HEAD_INIT(NULL, 0) "proxy_recrypt._native.PK_PRE1", /* tp_name */
     sizeof(PyProxyPK_PRE1),                                /* tp_basicsize */
     0,                                                     /* tp_itemsize */
     (destructor)PyProxyPK_PRE1_dealloc,                    /* tp_dealloc */
@@ -347,7 +348,7 @@ static PyMethodDef PyProxySK_PRE1_methods[] = {
 
 // Define the PyTypeObject for PyProxySK_PRE1
 static PyTypeObject PyProxySK_PRE1Type = {
-    PyVarObject_HEAD_INIT(NULL, 0) "pypre.SK_PRE1",        /* tp_name */
+    PyVarObject_HEAD_INIT(NULL, 0) "proxy_recrypt._native.SK_PRE1", /* tp_name */
     sizeof(PyProxySK_PRE1),                                /* tp_basicsize */
     0,                                                     /* tp_itemsize */
     (destructor)PyProxySK_PRE1_dealloc,                    /* tp_dealloc */
@@ -461,7 +462,7 @@ static PyGetSetDef PyProxyCiphertext_PRE1_getsetters[] = {
 };
 
 static PyTypeObject PyProxyCiphertext_PRE1Type = {
-    PyVarObject_HEAD_INIT(NULL, 0) "pypre.Ciphertext_PRE1",/* tp_name */
+    PyVarObject_HEAD_INIT(NULL, 0) "proxy_recrypt._native.Ciphertext_PRE1", /* tp_name */
     sizeof(PyProxyCiphertext_PRE1),                        /* tp_basicsize */
     0,                                                     /* tp_itemsize */
     (destructor)PyProxyCiphertext_PRE1_dealloc,            /* tp_dealloc */
@@ -982,22 +983,25 @@ static PyMethodDef module_methods[] = {
 #pragma region Main module init
 static struct PyModuleDef module_def = {
     PyModuleDef_HEAD_INIT,
-    "pypre",
-    "Python bindings for the JHU-MIT Proxy Re-encryption Library (PRE1 scheme).",
+    "_native",
+    "Low-level bindings for the JHU-MIT Proxy Re-encryption Library (PRE1 "
+    "scheme).  Use the `proxy_recrypt` package instead of importing this "
+    "module directly.",
     -1, // m_size
     module_methods,
 };
 
-PyMODINIT_FUNC PyInit_pypre(void);
+PyMODINIT_FUNC PyInit__native(void);
 
-PyObject *PyInit_pypre(void)
+PyObject *PyInit__native(void)
 {
     // Seed proxylib/MIRACL's RNG (from /dev/urandom).  This must happen
     // before any cryptographic operation.
     if (initLibrary() == FALSE)
     {
         PyErr_SetString(PyExc_ImportError,
-                        "pypre: initLibrary() failed (could not seed the RNG)");
+                        "proxy_recrypt._native: initLibrary() failed "
+                        "(could not seed the RNG)");
         return NULL;
     }
 

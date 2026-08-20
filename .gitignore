@@ -167,4 +167,4 @@ dmypy.json
 # so vendored external/ trees never leak build products into commits)
 external/miracl/miracl.a
 external/proxylib/proxylib.a
-pypre.cpython-*.so
+proxy_recrypt/_native*.so

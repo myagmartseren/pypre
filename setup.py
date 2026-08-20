@@ -1,3 +1,5 @@
+# setup.py exists only to declare the C extension module; all package
+# metadata lives in pyproject.toml (setuptools merges both).
 import glob
 import os
 import sys
@@ -29,7 +31,7 @@ if not os.path.exists(os.path.join(_default_include, "Python.h")):
         include_dirs.append(os.path.dirname(_local_include))
 
 module = Extension(
-    "pypre",
+    "proxy_recrypt._native",
     language="c++",
     sources=sorted(glob.glob("src/*.cpp")),
     include_dirs=include_dirs,
@@ -42,13 +44,4 @@ module = Extension(
     extra_compile_args=["-fPIC"],
 )
 
-setup(
-    name="pypre",
-    version="0.1.0",
-    license="Apache",
-    author="Myagmartseren",
-    author_email="myagmartseren7@gmail.com",
-    description="Proxy Re-encryption Python library",
-    url="https://github.com/myagmartseren/pre_python",
-    ext_modules=[module],
-)
+setup(ext_modules=[module])
