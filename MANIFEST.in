@@ -1,0 +1,15 @@
+# sdist contents: everything needed to compile the native extension from
+# source on the target machine (setup.py runs build_native.sh --libs-only).
+graft external
+graft src
+graft tests
+graft example
+include build_native.sh
+include LICENSE
+include README.md
+
+# Never ship build artifacts or prebuilt binaries in the sdist.
+global-exclude *.o *.a *.so *.pyc *.exe
+recursive-exclude external/proxylib proxylib_test
+exclude usersguide.pdf
+prune external/miracl/__pycache__

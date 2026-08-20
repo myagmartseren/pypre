@@ -11,8 +11,17 @@ decrypt them — without the proxy ever seeing plaintexts or secret keys.
 
 ## Install
 
-Linux x86-64 only. Requirements: `g++`, `ar`, Python ≥ 3.9 with `setuptools`
-and the CPython development headers.
+Linux x86-64 only. From [PyPI](https://pypi.org/project/proxy-recrypt/):
+
+```sh
+pip install proxy-recrypt
+```
+
+A prebuilt wheel is served on CPython 3.12 / glibc ≥ 2.38; everywhere else pip
+compiles the vendored MIRACL + proxylib sources automatically (requires `g++`,
+`ar`, and the CPython development headers).
+
+From a source checkout:
 
 ```sh
 ./build_native.sh      # builds miracl.a + proxylib.a (with -fPIC) and the extension

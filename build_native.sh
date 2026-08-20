@@ -20,9 +20,14 @@
 # Requirements: g++, ar, python3 with setuptools and the CPython development
 # headers (see README.md if Python.h is not in the default include path).
 #
-# Usage: ./build_native.sh
+# Usage: ./build_native.sh [--libs-only]
+#   --libs-only  build miracl.a and proxylib.a but skip the Python extension
+#                (used by setup.py when installing from an sdist).
 
 set -euo pipefail
+
+LIBS_ONLY=0
+[ "${1:-}" = "--libs-only" ] && LIBS_ONLY=1
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 CXX="${CXX:-g++}"
@@ -69,6 +74,11 @@ rm -f proxylib.a
 $AR rcs proxylib.a \
     proxylib_utilities.o proxylib_pre1.o proxylib_pre2.o proxylib_benchmark.o \
     "$MIRACL_DIR/zzn.o" "$MIRACL_DIR/zzn2.o" "$MIRACL_DIR/big.o" "$MIRACL_DIR/ecn.o"
+
+if [ "$LIBS_ONLY" = "1" ]; then
+    echo "== Done (libs only) =="
+    exit 0
+fi
 
 echo "== [3/3] Building the proxy_recrypt._native extension (in-place) =="
 cd "$ROOT"

@@ -2,6 +2,7 @@
 # metadata lives in pyproject.toml (setuptools merges both).
 import glob
 import os
+import subprocess
 import sys
 import sysconfig
 
@@ -29,6 +30,18 @@ if not os.path.exists(os.path.join(_default_include, "Python.h")):
         # <x86_64-linux-gnu/pythonX.Y/pyconfig.h>, resolved from the parent
         # include directory.
         include_dirs.append(os.path.dirname(_local_include))
+
+# When installing from an sdist (e.g. `pip install proxy-recrypt`), the static
+# archives don't exist yet — build them from the vendored sources first.
+_here = os.path.dirname(os.path.abspath(__file__))
+_archives = [
+    os.path.join(_here, "external", "proxylib", "proxylib.a"),
+    os.path.join(_here, "external", "miracl", "miracl.a"),
+]
+if not all(os.path.exists(a) for a in _archives):
+    script = os.path.join(_here, "build_native.sh")
+    if os.path.exists(script):
+        subprocess.run(["bash", script, "--libs-only"], check=True, cwd=_here)
 
 module = Extension(
     "proxy_recrypt._native",
