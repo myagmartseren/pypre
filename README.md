@@ -44,7 +44,7 @@ shared = proxy.reencrypt(delegation, capsule)
 assert bob.decrypt(sk_b, shared, payload, aad=b"v1") == b"Research notes"
 ```
 
-Persist the public `params` bytes once per deployment. Keep secret keys private. A delegation key can transform multiple owner capsules. For individual files, the owner can call `reencrypt` locally and distribute just the transformed capsule. Deleting a grant cannot erase downloaded copies. Supply identical associated data on both ends. The bytes API raises `ValueError` on payload authentication failure. It processes entire files in memory and limits individual C inputs to INT_MAX bytes.
+Persist the public `params` bytes once per deployment. Keep secret keys private. A delegation key can transform multiple owner capsules. For individual files, the owner can call `reencrypt` locally and distribute just the transformed capsule. Deleting a grant cannot erase downloaded copies. Supply identical associated data on both ends. The bytes API raises `ValueError` on payload authentication failure. The C11 library processes the payload in 1 MiB updates within a single authenticated message. The caller still holds entire buffers in memory. Plaintext and associated data are each limited to 4 GiB minus one byte on x86-64. Use `proxy_recrypt_sealed_size` or `proxy_recrypt_opened_size` before allocating a C output buffer. Both helpers and both encryption functions return 1 on success and 0 on failure.
 
 ## Build and evaluate
 
@@ -53,6 +53,7 @@ python -m build
 python -m twine check --strict dist/proxy_recrypt-1.1.0*
 cmake -S . -B build/cmake
 cmake --build build/cmake
+ctest --test-dir build/cmake --output-on-failure
 ```
 
 The first command builds the Python wheel from the source distribution. CMake independently builds the C payload library declared in `include/proxy_recrypt.h`. The benchmark reports median milliseconds for ten calls per operation after one warm-up. It excludes file access, network transfer and process startup.

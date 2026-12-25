@@ -13,6 +13,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y g++ binutils libssl-dev
       - run: python -m pip install build pytest twine
       - run: cmake -S . -B build/cmake && cmake --build build/cmake
+      - run: ctest --test-dir build/cmake --output-on-failure
       - run: python -m build && python -m twine check --strict dist/*
       - run: python -m pip install dist/*.whl && python -m pip check
       - name: Exercise the installed wheel outside the source tree

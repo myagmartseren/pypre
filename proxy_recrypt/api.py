@@ -5,7 +5,6 @@ import secrets
 from threading import RLock
 
 from . import _native as native
-
 from ._payload import ffi, lib
 
 __all__ = ["PRE"]
@@ -22,9 +21,11 @@ def _check(**values):
 
 
 def _payload(secret, data, aad, *, seal):
-    if len(secret) != 32 or (not seal and len(data) < 28):
+    measure = lib.proxy_recrypt_sealed_size if seal else lib.proxy_recrypt_opened_size
+    required = ffi.new("size_t *")
+    if len(secret) != lib.PROXY_RECRYPT_KEY_BYTES or not measure(len(data), required):
         raise ValueError("Invalid file key or payload")
-    size = len(data) + (28 if seal else -28)
+    size = required[0]
     out = ffi.new("unsigned char[]", max(1, size))
     operation = lib.proxy_recrypt_seal if seal else lib.proxy_recrypt_open
     if not operation(secret, data, len(data), aad, len(aad), out, size):
@@ -64,7 +65,7 @@ class PRE:
     def encrypt(self, public_key: bytes, data: bytes, *, aad: bytes = b"") -> tuple[bytes, bytes]:
         """Return a shareable capsule and a single authenticated payload."""
         _check(public_key=public_key, data=data, aad=aad)
-        key = secrets.token_bytes(32)
+        key = secrets.token_bytes(lib.PROXY_RECRYPT_KEY_BYTES)
         with _lock:
             params = self._context()
             public = native.PK_PRE1_from_bytes(public_key)
@@ -97,4 +98,4 @@ class PRE:
             encrypted = native.Ciphertext_PRE1_from_bytes(capsule)
             recovered = native.PRE1_decrypt(params, encrypted, secret)
         # PRE1 serializes the secret as an integer, dropping leading zeroes.
-        return _payload(recovered.rjust(32, b"\0"), payload, aad, seal=False)
+        return _payload(recovered.rjust(lib.PROXY_RECRYPT_KEY_BYTES, b"\0"), payload, aad, seal=False)

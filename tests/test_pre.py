@@ -64,3 +64,15 @@ def test_independent_parameters(owner):
     cap2, data2 = other.encrypt(pk2, b"second")
     assert owner.decrypt(sk, cap, data) == b"first"
     assert other.decrypt(sk2, cap2, data2) == b"second"
+
+
+@pytest.mark.parametrize("size", [2**20 - 1, 2**20, 2**20 + 1, 3 * 2**20 + 7])
+def test_chunked_payload_matches_v1(owner, size):
+    data = b"x" * size
+    aad = b"a" * (2**20 + 3)
+    pk, sk = owner.keygen()
+    capsule, payload = owner.encrypt(pk, data, aad=aad)
+    assert len(payload) == size + lib.PROXY_RECRYPT_OVERHEAD
+    params = legacy.CurveParams_from_bytes(owner.params)
+    assert legacy.decrypt_data(params, legacy.SK_PRE1_from_bytes(sk), capsule, payload, aad) == data
+    assert owner.decrypt(sk, capsule, payload, aad=aad) == data
