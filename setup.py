@@ -1,17 +1,13 @@
 # setup.py exists only to declare the C extension module; all package
 # metadata lives in pyproject.toml (setuptools merges both).
-import glob
 import os
 import subprocess
 import sys
 import sysconfig
 
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
 
-# The whole stack (MIRACL, proxylib, the extension) is C++; make sure the
-# same compiler front-end is used for compiling and linking.  Values already
-# present in the environment win, so they can be overridden.
-os.environ.setdefault("CC", "g++")
 os.environ.setdefault("CXX", "g++")
 
 include_dirs = ["external/miracl", "external/proxylib"]
@@ -31,22 +27,20 @@ if not os.path.exists(os.path.join(_default_include, "Python.h")):
         # include directory.
         include_dirs.append(os.path.dirname(_local_include))
 
-# When installing from an sdist (e.g. `pip install proxy-recrypt`), the static
-# archives don't exist yet — build them from the vendored sources first.
-_here = os.path.dirname(os.path.abspath(__file__))
-_archives = [
-    os.path.join(_here, "external", "proxylib", "proxylib.a"),
-    os.path.join(_here, "external", "miracl", "miracl.a"),
-]
-if not all(os.path.exists(a) for a in _archives):
-    script = os.path.join(_here, "build_native.sh")
-    if os.path.exists(script):
-        subprocess.run(["bash", script, "--libs-only"], check=True, cwd=_here)
+class BuildNative(build_ext):
+    """Defer compilation until wheel or in-place builds, never metadata queries."""
+
+    def run(self):
+        root = os.path.dirname(os.path.abspath(__file__))
+        if not all(os.path.exists(os.path.join(root, path)) for path in module.extra_objects):
+            subprocess.run(["bash", "build_native.sh", "--libs-only"], check=True, cwd=root)
+        super().run()
+
 
 module = Extension(
     "proxy_recrypt._native",
     language="c++",
-    sources=sorted(glob.glob("src/*.cpp")),
+    sources=["src/native.cpp"],
     include_dirs=include_dirs,
     # Static archives produced by ./build_native.sh.  Order matters:
     # proxylib.a references symbols from miracl.a.
@@ -57,4 +51,4 @@ module = Extension(
     extra_compile_args=["-fPIC"],
 )
 
-setup(ext_modules=[module])
+setup(cmdclass={"build_ext": BuildNative}, ext_modules=[module], cffi_modules=["bindings.py:builder"])

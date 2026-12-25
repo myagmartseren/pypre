@@ -1,7 +1,9 @@
 # sdist contents: everything needed to compile the native extension from
 # source on the target machine (setup.py runs build_native.sh --libs-only).
-graft external
-graft src
+recursive-include external/miracl *.c *.cpp *.h
+recursive-include external/proxylib *.cpp *.h
+include bindings.py include/proxy_recrypt.h CMakeLists.txt benchmarks/measure.py
+include src/native.cpp src/payload.c
 graft tests
 graft example
 include build_native.sh

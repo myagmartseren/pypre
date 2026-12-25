@@ -9,41 +9,57 @@ of any size: Alice encrypts once, hands a *re-encryption key* to a
 semi-trusted proxy, and the proxy transforms her ciphertexts so Bob can
 decrypt them — without the proxy ever seeing plaintexts or secret keys.
 
-## Install
+## Version 1.1.0
 
-Linux x86-64 only. From [PyPI](https://pypi.org/project/proxy-recrypt/):
+The new `PRE` class uses serialized bytes throughout. Its C payload library uses OpenSSL through CFFI. The original functional API and its Python cryptography implementation remain available. Both paths use the same native PRE1 extension and file format. Use this package for academic experiments with synthetic data. See the legacy parameter and licensing caveats below.
 
-```sh
-pip install proxy-recrypt
-```
+## Install from this checkout
 
-A prebuilt wheel is served on CPython 3.12 / glibc ≥ 2.38; everywhere else pip
-compiles the vendored MIRACL + proxylib sources automatically (requires `g++`,
-`ar`, and the CPython development headers).
-
-From a source checkout:
+On x86-64 Linux install a C and C++ compiler, binutils, Python development headers and OpenSSL development headers. The tested interpreter is CPython 3.12.
 
 ```sh
-./build_native.sh      # builds miracl.a + proxylib.a (with -fPIC) and the extension
-python -m pip install .
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install ".[test]" build twine
+pytest -q tests
+python example/share.py
+python benchmarks/measure.py
 ```
 
-`build_native.sh` also leaves an in-place build in `proxy_recrypt/`, so the
-tests and example run from the source tree without installing:
+Run installed-package scripts from outside the checkout, or use the script paths above. To import directly from the source directory use `python -m pip install -e ".[test]"` so the native extensions are built in place.
+
+## Share a file with the bytes API
+
+```python
+from proxy_recrypt import PRE
+
+alice = PRE()
+bob = PRE(alice.params)
+proxy = PRE(alice.params)
+pk_a, sk_a = alice.keygen()
+pk_b, sk_b = bob.keygen()
+capsule, payload = alice.encrypt(pk_a, b"Research notes", aad=b"v1")
+delegation = alice.generate_rekey(sk_a, pk_b)
+shared = proxy.reencrypt(delegation, capsule)
+assert bob.decrypt(sk_b, shared, payload, aad=b"v1") == b"Research notes"
+```
+
+Persist the public `params` bytes once per deployment. Keep secret keys private. A delegation key can transform multiple owner capsules. For individual files, the owner can call `reencrypt` locally and distribute just the transformed capsule. Deleting a grant cannot erase downloaded copies. Supply identical associated data on both ends. The bytes API raises `ValueError` on payload authentication failure. It processes entire files in memory and limits individual C inputs to INT_MAX bytes.
+
+## Build and evaluate
 
 ```sh
-python3 tests/test_proxy_recrypt.py    # or: pytest tests/test_proxy_recrypt.py
-python3 example/example.py
+python -m build
+python -m twine check --strict dist/proxy_recrypt-1.1.0*
+cmake -S . -B build/cmake
+cmake --build build/cmake
 ```
 
-If `Python.h` is not in your compiler's default include path, either export
-`CPATH` (e.g. `export CPATH=$HOME/.local/include/python3.12`) before
-building, or place the headers in `~/.local/include/pythonX.Y/` — `setup.py`
-picks that directory up automatically. The high-level hybrid API depends on
-[`cryptography`](https://pypi.org/project/cryptography/) (installed
-automatically by `pip install .`).
+The first command builds the Python wheel from the source distribution. CMake independently builds the C payload library declared in `include/proxy_recrypt.h`. The benchmark reports median milliseconds for ten calls per operation after one warm-up. It excludes file access, network transfer and process startup.
 
-## Quick start
+The [PyPI project](https://pypi.org/project/proxy-recrypt/) hosts released versions. A local Linux wheel is specific to its build environment. This workflow only builds and tests artifacts.
+
+## Original functional API example
 
 ```python
 import proxy_recrypt as prc
@@ -109,7 +125,7 @@ process, always load `CurveParams` first.
 | `X.to_bytes()` / `X_from_bytes(b)` | `serialize()` / `deserialize()` with `SERIALIZE_BINARY` |
 | `Ciphertext_PRE1.type` | `CIPHERTEXT_TYPE` (`CIPH_FIRST_LEVEL`/`CIPH_SECOND_LEVEL`/`CIPH_REENCRYPTED`) |
 
-Errors: bad arguments and malformed serialized data raise `ValueError`;
+Functional API errors: bad arguments and malformed serialized data raise `ValueError`;
 proxylib failures raise `RuntimeError`; GCM authentication failures (tamper,
 wrong key, `aad` mismatch) raise `cryptography.exceptions.InvalidTag`; an RNG
 seeding failure at import raises `ImportError`.

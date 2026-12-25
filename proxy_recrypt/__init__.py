@@ -50,9 +50,12 @@ from proxy_recrypt.hybrid import (  # noqa: F401
     reencrypt_capsule,
 )
 
-__version__ = "1.0.0"
+from .api import PRE
+
+__version__ = "1.1.0"
 
 __all__ = [
+    "PRE",
     # Native types and constants
     "CurveParams",
     "PK_PRE1",

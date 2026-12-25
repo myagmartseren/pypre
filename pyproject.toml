@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77", "cffi>=1.17"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "proxy-recrypt"
-version = "1.0.0"
+version = "1.1.0"
 description = "Unidirectional proxy re-encryption (AFGH PRE1) for Python, built on the JHU-MIT Proxy Re-encryption Library and MIRACL"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
+license-files = ["LICENSE", "external/miracl/licensing.md", "external/proxylib/proxylib_pre1.h"]
 authors = [
     { name = "Myagmartseren", email = "myagmartseren7@gmail.com" },
 ]
@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "cryptography",
+    "cffi>=1.17",
 ]
 
 [project.urls]
@@ -31,3 +32,6 @@ Source = "https://github.com/myagmartseren/pypre"
 
 [tool.setuptools]
 packages = ["proxy_recrypt"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
